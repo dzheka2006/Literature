@@ -1,0 +1,146 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>LitStudyHub</title>
+<script src="https://cdn.socket.io/4.7.2/socket.io.min.js"
+ integrity="sha384-xQeI+tU6YZ3F4VHD5i0qA0K5T/Nm5CXG+GZK6rK+oH6YQb3gHkF39oT2N4bHgmc+" crossorigin="anonymous"></script>
+<style>
+  body { font-family: Arial; margin:0; background:#f5f5f5; }
+  .hidden { display:none; }
+  .container { display:flex; height:100vh; }
+  .sidebar { width:20%; background:white; padding:20px; box-shadow:2px 0 5px rgba(0,0,0,0.1);}
+  .sidebar h2 { margin-bottom:20px; }
+  .sidebar li { padding:10px; cursor:pointer; list-style:none; border-radius:5px; }
+  .sidebar li:hover, .sidebar li.active { background:#ddd; font-weight:bold; }
+  .main { flex:1; display:flex; flex-direction:column; padding:20px; overflow-y:auto; }
+  .chat { width:25%; background:white; padding:20px; box-shadow:-2px 0 5px rgba(0,0,0,0.1); display:flex; flex-direction:column;}
+  .posts { flex:1; overflow-y:auto; margin-bottom:10px; }
+  .post { background:white; padding:10px; margin-bottom:10px; border-radius:5px; box-shadow:0 1px 3px rgba(0,0,0,0.1);}
+  input, button, textarea { padding:8px; margin:5px 0; width:100%; border-radius:5px; border:1px solid #ccc; }
+  button { background:#2196F3; color:white; border:none; cursor:pointer; }
+  button:hover { background:#0b7dda; }
+  iframe { border:none; border-radius:5px; margin-top:10px; }
+</style>
+</head>
+<body>
+
+<!-- Login -->
+<div id="loginScreen" style="display:flex; justify-content:center; align-items:center; height:100vh;">
+  <div style="background:white; padding:30px; border-radius:10px; box-shadow:0 2px 10px rgba(0,0,0,0.2); width:300px;">
+    <h2 style="text-align:center;">LitStudyHub Login</h2>
+    <input type="text" id="username" placeholder="Username">
+    <input type="password" id="password" placeholder="Password">
+    <button onclick="login()">Login</button>
+    <p id="loginError" style="color:red;"></p>
+  </div>
+</div>
+
+<!-- Main App -->
+<div id="app" class="container hidden">
+  <div class="sidebar">
+    <h2>Books</h2>
+    <ul>
+      <li class="active" onclick="selectBook('Hamlet')">Hamlet</li>
+      <li onclick="selectBook('Cat on a Hot Tin Roof')">Cat on a Hot Tin Roof</li>
+      <li onclick="selectBook('Sweat')">Sweat</li>
+      <li onclick="selectBook('Inheritance of Loss')">Inheritance of Loss</li>
+    </ul>
+  </div>
+
+  <div class="main">
+    <h2 id="bookTitle">Hamlet Discussion</h2>
+    <div class="posts" id="postsContainer"></div>
+    <textarea id="postInput" placeholder="Write your note..."></textarea>
+    <button onclick="addPost()">Post</button>
+  </div>
+
+  <div class="chat">
+    <h3>Group Chat</h3>
+    <div id="chatMessages" style="flex:1; overflow-y:auto; margin-bottom:10px;"></div>
+    <input type="text" id="chatInput" placeholder="Type a message">
+    <button onclick="sendChat()">Send</button>
+
+    <h3>Study Playlist</h3>
+    <iframe src="https://open.spotify.com/embed/playlist/37i9dQZF1DX8NTLI2TtZa6" width="100%" height="80" allow="encrypted-media"></iframe>
+  </div>
+</div>
+
+<script>
+  const socket = io('http://localhost:5000'); // Change localhost to host IP for other computers
+  let currentUser = '';
+  let currentBook = 'Hamlet';
+
+  function login() {
+    const user = document.getElementById('username').value.trim();
+    const pass = document.getElementById('password').value.trim();
+    fetch('http://localhost:5000/login', { 
+      method:'POST', headers:{'Content-Type':'application/json'},
+      body: JSON.stringify({username:user,password:pass})
+    }).then(r=>r.json()).then(data=>{
+      if(data.success){
+        currentUser = data.username;
+        document.getElementById('loginScreen').classList.add('hidden');
+        document.getElementById('app').classList.remove('hidden');
+      } else {
+        document.getElementById('loginError').innerText='Invalid username or password';
+      }
+    });
+  }
+
+  function selectBook(book){
+    currentBook = book;
+    document.getElementById('bookTitle').innerText = book + ' Discussion';
+    document.querySelectorAll('.sidebar li').forEach(li => li.classList.remove('active'));
+    document.querySelectorAll('.sidebar li').forEach(li => {
+      if(li.innerText===book) li.classList.add('active');
+    });
+    renderPosts();
+  }
+
+  function renderPosts(){
+    const container = document.getElementById('postsContainer');
+    container.innerHTML = '';
+    posts.filter(p=>p.book===currentBook).forEach(p=>{
+      const div=document.createElement('div');
+      div.className='post';
+      div.innerHTML=`<strong>${p.user}:</strong> ${p.content}`;
+      container.appendChild(div);
+    });
+    container.scrollTop = container.scrollHeight;
+  }
+
+  function addPost(){
+    const content = document.getElementById('postInput').value.trim();
+    if(!content) return;
+    const post = {user:currentUser, book:currentBook, content};
+    socket.emit('newPost', post);
+    document.getElementById('postInput').value='';
+  }
+
+  function renderChat(){
+    const chatDiv=document.getElementById('chatMessages');
+    chatDiv.innerHTML='';
+    chat.forEach(m=>{
+      const div=document.createElement('div');
+      div.innerHTML=`<strong>${m.user}:</strong> ${m.text}`;
+      chatDiv.appendChild(div);
+    });
+    chatDiv.scrollTop = chatDiv.scrollHeight;
+  }
+
+  function sendChat(){
+    const text = document.getElementById('chatInput').value.trim();
+    if(!text) return;
+    socket.emit('chatMessage', {user:currentUser,text});
+    document.getElementById('chatInput').value='';
+  }
+
+  let posts=[], chat=[];
+  socket.on('init', data => { posts=data.posts; chat=data.chat; renderPosts(); renderChat(); });
+  socket.on('newPost', data => { posts.push(data); if(data.book===currentBook) renderPosts(); });
+  socket.on('chatMessage', msg => { chat.push(msg); renderChat(); });
+</script>
+</body>
+</html>
